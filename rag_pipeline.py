@@ -1,4 +1,6 @@
 import os
+import streamlit as st
+
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -19,24 +21,29 @@ BASE_DIR = Path(__file__).resolve().parent
 
 # 2. Load Groq API key
 
-env_path = BASE_DIR / ".env"
-
-load_dotenv(dotenv_path=env_path)
+load_dotenv(BASE_DIR / ".env")
 
 groq_api_key = os.getenv("GROQ_API_KEY")
 
+# Streamlit Cloud API key
+
 if not groq_api_key:
-    raise ValueError("GROQ_API_KEY not found in .env file")
+    try:
+        groq_api_key = st.secrets["GROQ_API_KEY"]
+    except (KeyError, FileNotFoundError):
+        groq_api_key = None
+
+if not groq_api_key:
+    raise ValueError(
+        "GROQ_API_KEY not found. Configure .env or Streamlit Secrets."
+    )
 
 print("API key loaded successfully")
 
 
-# 3. Check dataset folder
+# 3. Configure dataset path
 
 data_path = BASE_DIR / "student_handbook_data"
-
-print("Dataset path:", data_path)
-print("Folder exists:", data_path.exists())
 
 if not data_path.is_dir():
     raise FileNotFoundError(
@@ -57,12 +64,12 @@ loader = DirectoryLoader(
 documents = loader.load()
 
 if not documents:
-    raise ValueError("No Markdown files found")
+    raise ValueError("No Markdown documents found")
 
 print("Documents loaded:", len(documents))
 
 
-# 5. Split documents into chunks
+# 5. Text splitting
 
 text_splitter = RecursiveCharacterTextSplitter(
     chunk_size=700,
@@ -122,15 +129,18 @@ print("LLM initialized successfully")
 # 10. Create prompt template
 
 prompt = ChatPromptTemplate.from_template("""
-You are a Student Handbook Assistant for
-Northstar Institute of Technology.
+You are an AI-powered Student Handbook Assistant
+for Northstar Institute of Technology.
 
 Answer the user's question using ONLY the provided context.
 
+Do not use outside knowledge.
+
 If the answer is not available in the context, say:
+
 "The supplied handbook documents do not contain this information."
 
-Give a simple, clear and accurate answer.
+Provide simple, clear and accurate answers.
 
 Do not invent information.
 
@@ -170,7 +180,7 @@ rag_chain = (
 print("RAG chain created successfully")
 
 
-# 13. Generate answers with source documents
+# 13. Generate answer with source documents
 
 def ask_handbook(question, k=4):
 
@@ -181,13 +191,19 @@ def ask_handbook(question, k=4):
 
     context = format_docs(docs)
 
-    answer = (prompt | llm | StrOutputParser()).invoke({
+    answer = (
+        prompt
+        | llm
+        | StrOutputParser()
+    ).invoke({
         "context": context,
         "question": question
     })
 
     sources = sorted({
-        Path(doc.metadata.get("source", "Unknown")).name
+        Path(
+            doc.metadata.get("source", "Unknown")
+        ).name
         for doc in docs
     })
 
